@@ -1,6 +1,15 @@
 # PDS_MAIDS2026_Adi_c7736003
 
-Repository for **Programming for Data Science (PDS)** — MSc Artificial Intelligence & Data Science (MAIDS 2026), Leeds Beckett University.
+Repository for **Programming for Data Science (PDS)** — Masters in Artificial Intelligence and Data Science (2026–2027), Leeds Beckett University.
+
+## Author & About Me
+
+* **Name:** Aditya Bhise
+* **Student ID:** c7736003 / 77736003
+* **Course:** Masters in Artificial Intelligence and Data Science (2026–2027)
+* **University:** Leeds Beckett University
+
+I'm a Masters student in Artificial Intelligence and Data Science at Leeds Beckett University. I'm mostly interested in neural networks, deep learning, machine learning, and natural language processing (NLP). This repository holds my university assessments and the projects I've built.
 
 ---
 
