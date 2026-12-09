@@ -2,83 +2,59 @@ import os
 import pickle
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
-import seaborn as sns
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (
-    accuracy_score,
-    confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-    roc_curve,
-)
+from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import GridSearchCV, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.tree import DecisionTreeClassifier
 
-from preprocess import load_and_clean
+from preprocess import clean_tabular, encode_features, load_raw
 
 
 def evaluate_model(name, model, X_test, y_test):
-    """Return classification metrics for a fitted model."""
+    """Return regression metrics (RMSE, MAE, R2) for a fitted model."""
     y_pred = model.predict(X_test)
-    y_prob = model.predict_proba(X_test)[:, 1]
+    rmse = float(np.sqrt(mean_squared_error(y_test, y_pred)))
     return {
         "Model": name,
-        "Accuracy": accuracy_score(y_test, y_pred),
-        "Precision": precision_score(y_test, y_pred),
-        "Recall": recall_score(y_test, y_pred),
-        "F1": f1_score(y_test, y_pred),
-        "ROC-AUC": roc_auc_score(y_test, y_prob),
+        "RMSE": rmse,
+        "MAE": mean_absolute_error(y_test, y_pred),
+        "R2": r2_score(y_test, y_pred),
     }
 
 
-def train_and_save(filepath="Financial_Transactions.csv"):
-    """Train models, tune Random Forest, save charts and best model."""
+def train_and_save(filepath="TaxiRideShare.csv"):
+    """Train regression models, tune Random Forest, save charts and best model."""
     os.makedirs("charts", exist_ok=True)
-    df = load_and_clean(filepath)
+    clean_df = clean_tabular(load_raw(filepath), is_train=True)
+    encoded_df = encode_features(clean_df)
 
-    X = df.drop(columns=["isFraud"])
-    y = df["isFraud"]
+    X = encoded_df.drop(columns=["price"])
+    y = encoded_df["price"]
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
-    # Model 1: Logistic Regression
-    lr_model = Pipeline([
-        ("scaler", StandardScaler()),
-        ("clf", LogisticRegression(max_iter=1000, class_weight="balanced", random_state=42)),
-    ])
+    # Model 1: Linear Regression
+    lr_model = Pipeline([("scaler", StandardScaler()), ("reg", LinearRegression())])
     lr_model.fit(X_train, y_train)
 
-    # Model 2: Decision Tree
-    dt_model = DecisionTreeClassifier(max_depth=10, random_state=42)
-    dt_model.fit(X_train, y_train)
+    # Model 2: Gradient Boosting Regressor
+    gb_model = GradientBoostingRegressor(n_estimators=150, learning_rate=0.1, max_depth=5, random_state=42)
+    gb_model.fit(X_train, y_train)
 
-    # Model 3: Random Forest with GridSearchCV
-    param_grid = {
-        "n_estimators": [50, 100],
-        "max_depth": [10, None],
-        "min_samples_split": [2, 5],
-    }
-    grid = GridSearchCV(
-        RandomForestClassifier(random_state=42, n_jobs=-1),
-        param_grid,
-        cv=3,
-        scoring="f1",
-    )
+    # Model 3: Random Forest Regressor with GridSearchCV
+    param_grid = {"n_estimators": [50, 100], "max_depth": [15, None], "min_samples_split": [2, 5]}
+    grid = GridSearchCV(RandomForestRegressor(random_state=42, n_jobs=-1), param_grid, cv=3, scoring="r2")
     grid.fit(X_train, y_train)
     rf_model = grid.best_estimator_
     print("Best Random Forest params:", grid.best_params_)
 
     models = {
-        "Logistic Regression": lr_model,
-        "Decision Tree": dt_model,
+        "Linear Regression": lr_model,
+        "Gradient Boosting": gb_model,
         "Random Forest (Tuned)": rf_model,
     }
 
@@ -87,52 +63,57 @@ def train_and_save(filepath="Financial_Transactions.csv"):
     print("\nModel Comparison:")
     print(results_df.round(4))
 
-    best_name = results_df["F1"].idxmax()
+    best_name = results_df["R2"].idxmax()
     best_model = models[best_name]
     print(f"\nBest model selected: {best_name}")
 
-    # Confusion Matrix for best model
-    y_pred_best = best_model.predict(X_test)
-    cm = confusion_matrix(y_test, y_pred_best)
-    plt.figure(figsize=(6, 4))
-    sns.heatmap(cm, annot=True, fmt="d", cmap="Blues")
-    plt.title(f"Confusion Matrix - {best_name}")
-    plt.xlabel("Predicted")
-    plt.ylabel("Actual")
+    # Top 15 factors influencing price
+    tree_ref = best_model if hasattr(best_model, "feature_importances_") else rf_model
+    importances = pd.Series(tree_ref.feature_importances_, index=X.columns).sort_values(ascending=False)
+    print("\nTop 10 Factors Influencing Price:")
+    print(importances.head(10).round(4))
+
+    # Chart 1: Model Performance Comparison (RMSE & R2)
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    results_df["RMSE"].plot(kind="bar", ax=axes[0], color="steelblue", title="Test RMSE (Lower is Better)")
+    axes[0].set_ylabel("RMSE (USD)")
+    axes[0].tick_params(axis="x", rotation=20)
+    results_df["R2"].plot(kind="bar", ax=axes[1], color="seagreen", title="Test R^2 Score (Higher is Better)")
+    axes[1].set_ylabel("R^2")
+    axes[1].set_ylim(0, 1.05)
+    axes[1].tick_params(axis="x", rotation=20)
     plt.tight_layout()
-    plt.savefig("charts/confusion_matrix.png")
+    plt.savefig("charts/model_comparison.png")
     plt.close()
 
-    # ROC Curve Comparison
-    plt.figure(figsize=(7, 5))
-    for name, m in models.items():
-        y_prob = m.predict_proba(X_test)[:, 1]
-        fpr, tpr, _ = roc_curve(y_test, y_prob)
-        auc = roc_auc_score(y_test, y_prob)
-        plt.plot(fpr, tpr, label=f"{name} (AUC = {auc:.3f})")
-    plt.plot([0, 1], [0, 1], "k--")
-    plt.xlabel("False Positive Rate")
-    plt.ylabel("True Positive Rate")
-    plt.title("ROC Curve Comparison")
+    # Chart 2: Actual vs Predicted Prices
+    y_pred_best = best_model.predict(X_test)
+    plt.figure(figsize=(6.5, 5.5))
+    plt.scatter(y_test, y_pred_best, alpha=0.35, color="royalblue")
+    lims = [min(y_test.min(), y_pred_best.min()), max(y_test.max(), y_pred_best.max())]
+    plt.plot(lims, lims, "r--", label="Ideal Fit (y = x)")
+    plt.xlabel("Actual Price (USD)")
+    plt.ylabel("Predicted Price (USD)")
+    plt.title(f"Actual vs Predicted Ride Price ({best_name})")
     plt.legend()
     plt.tight_layout()
-    plt.savefig("charts/roc_curve.png")
+    plt.savefig("charts/actual_vs_predicted.png")
     plt.close()
 
-    # Feature Importance (Random Forest)
-    importances = pd.Series(rf_model.feature_importances_, index=X.columns).sort_values()
-    plt.figure(figsize=(8, 5))
-    importances.plot(kind="barh")
-    plt.title("Feature Importance (Random Forest)")
-    plt.xlabel("Importance")
+    # Chart 3: Top 15 Feature Importances
+    plt.figure(figsize=(8.5, 5.5))
+    importances.head(15).sort_values().plot(kind="barh", color="darkorange")
+    plt.title("Top 15 Factors Influencing Ride Price")
+    plt.xlabel("Relative Importance")
     plt.tight_layout()
     plt.savefig("charts/feature_importance.png")
     plt.close()
 
-    # Serialize best model and feature names
-    with open("fraud_model.pkl", "wb") as f:
-        pickle.dump({"model": best_model, "features": list(X.columns)}, f)
-    print("Saved fraud_model.pkl and evaluation charts to charts/")
+    # Save best model, feature columns, and median defaults via pickle
+    num_defaults = clean_df.drop(columns=["price"]).select_dtypes(include="number").median().to_dict()
+    with open("rideshare_model.pkl", "wb") as f:
+        pickle.dump({"model": best_model, "features": list(X.columns), "defaults": num_defaults}, f)
+    print("\nSaved rideshare_model.pkl and evaluation charts to charts/")
 
 
 if __name__ == "__main__":

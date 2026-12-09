@@ -1,55 +1,76 @@
 import numpy as np
 import pandas as pd
 
+SELECTED_COLS = ["hour", "day", "month", "source", "destination", "cab_type", "name", "distance", "surge_multiplier", "temperature", "precipIntensity", "humidity", "windSpeed", "visibility", "pressure", "cloudCover", "short_summary"]
 
-def load_raw(filepath="Financial_Transactions.csv"):
-    """Load the raw financial transactions dataset."""
-    return pd.read_csv(filepath)
+CAT_COLS = ["cab_type", "name", "source", "destination", "short_summary"]
 
 
-def clean_data(df):
-    """Clean missing values, negative balances, and engineer basic features."""
+def load_raw(filepath="TaxiRideShare.csv"):
+    """Load the raw ride-share dataset."""
+    return pd.read_csv(filepath, low_memory=False)
+
+
+def clean_tabular(df, is_train=True):
+    """Clean corrupted tokens, structural nulls, sensor errors, and select features."""
     df = df.copy()
     df = df.drop_duplicates()
 
-    # Replace impossible negative balances with NaN so they are imputed
-    balance_cols = [
-        "oldbalanceOrg",
-        "newbalanceOrig",
-        "oldbalanceDest",
-        "newbalanceDest",
-    ]
-    for col in balance_cols:
-        df.loc[df[col] < 0, col] = np.nan
+    # Strip whitespace and replace invalid text tokens with NaN
+    for col in df.select_dtypes(include="object").columns:
+        df[col] = df[col].astype(str).str.strip()
+        df[col] = df[col].replace({"nan": np.nan, "NA": np.nan, "na": np.nan, "?": np.nan})
 
-    # Impute missing numeric values with median
-    num_cols = ["amount"] + balance_cols
-    for col in num_cols:
-        df[col] = df[col].fillna(df[col].median())
+    if is_train and "price" in df.columns:
+        df["price"] = pd.to_numeric(df["price"], errors="coerce")
+        # Drop rows with missing/unquoted price (e.g. metered Taxi rows and '?' entries)
+        df = df.dropna(subset=["price"])
+        df = df[df["price"] > 0]
 
-    # Impute missing categorical values with mode
-    for col in ["type", "Amount Category"]:
-        df[col] = df[col].fillna(df[col].mode()[0])
+    keep_cols = SELECTED_COLS + (["price"] if is_train and "price" in df.columns else [])
+    df = df[[c for c in keep_cols if c in df.columns]].copy()
 
-    # Extract merchant flag from destination ID before dropping raw IDs
-    df["is_merchant_dest"] = df["nameDest"].str.startswith("M").astype(int)
-    df = df.drop(columns=["nameOrig", "nameDest"])
+    # Fix corrupted sensor zero in temperature (0.0 F in Nov-Dec weather logs)
+    if "temperature" in df.columns:
+        df.loc[df["temperature"] <= 0, "temperature"] = np.nan
 
-    # One-hot encode categorical columns
-    df = pd.get_dummies(df, columns=["type", "Amount Category"], drop_first=True, dtype=int)
+    if "distance" in df.columns:
+        df = df[df["distance"] > 0]
+
+    # Impute remaining numeric nulls with median and categorical nulls with mode
+    for col in df.select_dtypes(include="number").columns:
+        if col != "price":
+            df[col] = df[col].fillna(df[col].median())
+
+    if "name" in df.columns and "cab_type" in df.columns and df["name"].isnull().any():
+        df["name"] = df.groupby("cab_type")["name"].transform(lambda s: s.fillna(s.mode()[0]))
+
+    for col in CAT_COLS:
+        if col in df.columns and df[col].isnull().any():
+            df[col] = df[col].fillna(df[col].mode()[0])
+
     return df
 
 
-def load_and_clean(filepath="Financial_Transactions.csv"):
-    """Load raw data and return cleaned DataFrame ready for modelling."""
+def encode_features(df):
+    """One-hot encode categorical predictors for machine learning."""
+    present_cats = [c for c in CAT_COLS if c in df.columns]
+    return pd.get_dummies(df, columns=present_cats, drop_first=True, dtype=int)
+
+
+def load_and_clean(filepath="TaxiRideShare.csv"):
+    """Load raw CSV and return cleaned, encoded DataFrame ready for modelling."""
     raw_df = load_raw(filepath)
-    return clean_data(raw_df)
+    clean_df = clean_tabular(raw_df, is_train=True)
+    return encode_features(clean_df)
 
 
 if __name__ == "__main__":
     raw = load_raw()
-    cleaned = clean_data(raw)
-    cleaned.to_csv("cleaned_transactions.csv", index=False)
+    cleaned_tab = clean_tabular(raw, is_train=True)
+    encoded = encode_features(cleaned_tab)
+    cleaned_tab.to_csv("cleaned_rideshare.csv", index=False)
     print("Raw shape:", raw.shape)
-    print("Cleaned shape:", cleaned.shape)
-    print("Remaining nulls:", cleaned.isnull().sum().sum())
+    print("Cleaned tabular shape:", cleaned_tab.shape)
+    print("Encoded modelling shape:", encoded.shape)
+    print("Remaining nulls:", encoded.isnull().sum().sum())

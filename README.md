@@ -15,8 +15,8 @@ I'm a Masters student in Artificial Intelligence and Data Science at Leeds Becke
 
 ## Final AI Project
 
-* **Project Title:** Financial Fraud Detection Using Machine Learning and Gradio
-* **Outcome:** Cleaned the PaySim financial transactions dataset (`24,192 rows`), compared Logistic Regression, Decision Tree, and a tuned Random Forest classifier, and deployed the best model (Random Forest, `98.26%` accuracy, `0.9745` F1-score) in a Gradio web app for single and batch fraud predictions.
+* **Project Title:** Ride Share Dynamic Price Prediction Using Machine Learning and Gradio
+* **Outcome:** Cleaned the Uber and Lyft ride-share dataset (`36,000` raw rows → `33,171` valid priced rides), compared Linear Regression, a `GridSearchCV`-tuned Random Forest, and Gradient Boosting, and deployed the best model (Gradient Boosting Regressor, `R^2 = 0.9606`, `RMSE = $1.85`, `MAE = $1.18`) in a Gradio web app for single-ride and batch CSV fare predictions.
 
 ---
 
@@ -52,11 +52,11 @@ PDS_MAIDS2026_Adi_c7736003/
 │   └── week_9_part_2.py             # Air quality linear regression & pickle
 ├── week_10/
 │   └── week_10_part_1.py            # Gradio GUI deployment (MLPClassifier)
-├── project/
-│   ├── preprocess.py                # Data cleaning, negative balance fix & feature encoding
-│   ├── eda.py                       # Statistical summary (MCT) & EDA visualisations
-│   ├── train_model.py               # Model comparison, GridSearchCV tuning & pickle export
-│   └── app.py                       # Gradio GUI (Single & Batch CSV fraud prediction)
+├── PROJECT/
+│   ├── preprocess.py                # Data cleaning, feature selection & one-hot encoding
+│   ├── eda.py                       # Statistical summary (MCT) & demand/pricing charts
+│   ├── train_model.py               # Regression comparison, GridSearchCV tuning & pickle export
+│   └── app.py                       # Gradio GUI (Single & Batch CSV ride fare prediction)
 └── README.md
 ```
 
@@ -85,10 +85,12 @@ PDS_MAIDS2026_Adi_c7736003/
 pip install pandas numpy seaborn matplotlib scikit-learn gradio
 ```
 
-### 2. Run the Final Project (`project/`)
+### 2. Run the Final Project (`PROJECT/`)
+
+Place `TaxiRideShare.csv` inside `PROJECT/`, then run:
 
 ```bash
-cd project
+cd PROJECT
 python preprocess.py
 python eda.py
 python train_model.py
